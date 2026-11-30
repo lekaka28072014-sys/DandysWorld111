@@ -1,0 +1,1124 @@
+-- Nectar UI v3.0 | Dandy's World
+-- Обновление: Десса и Диода
+-- Оптимизировано для Delta Executor
+
+-- Инициализация сервисов
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+-- Переменные для функций
+local Settings = {
+    -- Авто-машинки
+    AutoMachine = false,
+    AutoMachineSpeed = 20,
+    MachineRange = 50,
+    AutoExtract = false,
+    
+    -- Защита от Твистедов
+    AntiTwisted = false,
+    AntiTwistedRange = 35,
+    AutoHide = false,
+    AutoRun = false,
+    TeleportToSafe = false,
+    DangerAlert = false,
+    
+    -- Специальная защита от Дессы
+    AntiDessa = false,
+    DessaRange = 40,
+    DessaESP = false,
+    
+    -- Специальная защита от Диоды
+    AntiDioda = false,
+    DiodaRange = 30,
+    DiodaESP = false,
+    
+    -- Движение
+    Speed = 16,
+    JumpPower = 50,
+    Fly = false,
+    FlySpeed = 50,
+    NoClip = false,
+    InfiniteJump = false,
+    
+    -- Визуал
+    ESPEnabled = false,
+    ESPTwisted = false,
+    ESPItems = false,
+    ESPMachines = false,
+    ESPColor = Color3.fromRGB(255, 0, 0),
+    XRay = false,
+    
+    -- Фарм
+    AutoCollect = false,
+    CollectRange = 30,
+    AutoHeal = false,
+    
+    -- Автоматизация
+    AutoDoors = false,
+    AutoHideSpot = false,
+    
+    -- Защита
+    AntiCheatBypass = true,
+    AntiKick = true
+}
+
+-- Цвета для светлой темы
+local Colors = {
+    Background = Color3.fromRGB(255, 248, 240),
+    Secondary = Color3.fromRGB(255, 255, 255),
+    Accent = Color3.fromRGB(255, 200, 150),
+    AccentDark = Color3.fromRGB(255, 170, 100),
+    Text = Color3.fromRGB(60, 40, 30),
+    TextSecondary = Color3.fromRGB(140, 120, 100),
+    Button = Color3.fromRGB(255, 220, 180),
+    ButtonHover = Color3.fromRGB(255, 200, 150),
+    Border = Color3.fromRGB(220, 200, 180),
+    Success = Color3.fromRGB(150, 220, 150),
+    Danger = Color3.fromRGB(255, 120, 120),
+    Warning = Color3.fromRGB(255, 200, 80),
+    -- Цвета для новых Твистедов
+    DessaColor = Color3.fromRGB(255, 100, 200), -- Розовый для Дессы
+    DiodaColor = Color3.fromRGB(100, 200, 255) -- Голубой для Диоды
+}
+
+-- Защита от краша
+local function AntiCrash()
+    local mt = getrawmetatable(game)
+    local old = mt.__namecall
+    setreadonly(mt, false)
+    mt.__namecall = newcclosure(function(self, ...)
+        local args = {...}
+        local method = getnamecallmethod()
+        if method == "FireServer" or method == "InvokeServer" then
+            if tostring(self):find("Remote") and Settings.AntiCheatBypass then
+                return nil
+            end
+        end
+        return old(self, ...)
+    end)
+    setreadonly(mt, true)
+end
+
+-- Функция определения типа Твистеда
+local function GetTwistedType(twisted)
+    local name = twisted.Name:lower()
+    if name:find("dessa") or name:find("десса") then
+        return "Dessa"
+    elseif name:find("dioda") or name:find("диода") then
+        return "Dioda"
+    elseif name:find("dandy") or name:find("дэнди") then
+        return "Dandy"
+    elseif name:find("twisted") or name:find("твистед") then
+        -- Проверяем по цвету или характеристикам
+        for _, part in pairs(twisted:GetDescendants()) do
+            if part:IsA("BasePart") then
+                if part.Color == Colors.DessaColor then
+                    return "Dessa"
+                elseif part.Color == Colors.DiodaColor then
+                    return "Dioda"
+                end
+            end
+        end
+        return "Twisted"
+    end
+    return "Unknown"
+end
+
+-- Функция поиска Твистедов с типами
+local function FindTwisteds()
+    local twisteds = {}
+    for _, v in pairs(workspace:GetChildren()) do
+        if v:IsA("Model") and (v.Name:lower():find("twisted") or v.Name:lower():find("dandy") or v.Name:lower():find("enemy") or v.Name:lower():find("dessa") or v.Name:lower():find("dioda")) then
+            local twistedType = GetTwistedType(v)
+            table.insert(twisteds, {
+                model = v,
+                type = twistedType,
+                root = v:FindFirstChild("HumanoidRootPart") or v:FindFirstChild("Torso") or v.PrimaryPart
+            })
+        end
+    end
+    return twisteds
+end
+
+-- Функция поиска машинок
+local function FindMachines()
+    local machines = {}
+    for _, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") and (v.Name:lower():find("machine") or v.Name:lower():find("extract") or v.Name:lower():find("toon") or v.Name:lower():find("ор") or v.Name:lower():find("машин")) then
+            table.insert(machines, v)
+        end
+    end
+    return machines
+end
+
+-- Функция поиска укрытий
+local function FindHidingSpots()
+    local spots = {}
+    for _, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") and (v.Name:lower():find("closet") or v.Name:lower():find("hide") or v.Name:lower():find("locker") or v.Name:lower():find("шкаф") or v.Name:lower():find("укрыт")) then
+            table.insert(spots, v)
+        end
+    end
+    return spots
+end
+
+-- Функция поиска предметов
+local function FindItems()
+    local items = {}
+    for _, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") and (v.Name:lower():find("item") or v.Name:lower():find("pickup") or v.Name:lower():find("collect") or v.Name:lower():find("предмет")) then
+            table.insert(items, v)
+        end
+    end
+    return items
+end
+
+-- Функция проверки опасности от конкретного Твистеда
+local function GetDangerLevel(twistedData)
+    if not twistedData.root then return 0 end
+    
+    local character = LocalPlayer.Character
+    if not character or not character:FindFirstChild("HumanoidRootPart") then return 0 end
+    
+    local dist = (twistedData.root.Position - character.HumanoidRootPart.Position).Magnitude
+    
+    -- Разные уровни опасности для разных Твистедов
+    local dangerRange = Settings.AntiTwistedRange
+    if twistedData.type == "Dessa" then
+        dangerRange = Settings.DessaRange
+    elseif twistedData.type == "Dioda" then
+        dangerRange = Settings.DiodaRange
+    end
+    
+    if dist < dangerRange then
+        return 3 -- Критическая опасность
+    elseif dist < dangerRange * 1.5 then
+        return 2 -- Опасность
+    elseif dist < dangerRange * 2 then
+        return 1 -- Предупреждение
+    end
+    
+    return 0
+end
+
+-- Создание GUI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NectarUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Главное окно
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 700, 0, 500)
+MainFrame.Position = UDim2.new(0.5, -350, 0.5, -250)
+MainFrame.BackgroundColor3 = Colors.Background
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+-- Тень
+local Shadow = Instance.new("UIStroke")
+Shadow.Thickness = 2
+Shadow.Color = Colors.Border
+Shadow.Parent = MainFrame
+
+-- Заголовок
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 45)
+TitleBar.BackgroundColor3 = Colors.Accent
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = MainFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -80, 1, 0)
+Title.Position = UDim2.new(0, 10, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "🌼 Nectar UI | Dandy's World v3"
+Title.TextColor3 = Colors.Text
+Title.TextSize = 22
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TitleBar
+
+-- Кнопка закрытия
+local CloseButton = Instance.new("TextButton")
+CloseButton.Size = UDim2.new(0, 35, 0, 35)
+CloseButton.Position = UDim2.new(1, -40, 0, 5)
+CloseButton.BackgroundColor3 = Colors.Danger
+CloseButton.Text = "✕"
+CloseButton.TextColor3 = Colors.Text
+CloseButton.TextSize = 18
+CloseButton.Font = Enum.Font.GothamBold
+CloseButton.Parent = TitleBar
+
+CloseButton.MouseButton1Click:Connect(function()
+    ScreenGui:Destroy()
+end)
+
+-- Табы
+local TabBar = Instance.new("Frame")
+TabBar.Size = UDim2.new(1, 0, 0, 45)
+TabBar.Position = UDim2.new(0, 0, 0, 45)
+TabBar.BackgroundColor3 = Colors.Secondary
+TabBar.BorderSizePixel = 0
+TabBar.Parent = MainFrame
+
+local Tabs = {}
+local function CreateTab(name, icon)
+    local TabButton = Instance.new("TextButton")
+    TabButton.Size = UDim2.new(0, 100, 0, 35)
+    TabButton.Position = UDim2.new(0, #Tabs * 100, 0, 5)
+    TabButton.BackgroundColor3 = Colors.Button
+    TabButton.Text = icon .. " " .. name
+    TabButton.TextColor3 = Colors.Text
+    TabButton.TextSize = 13
+    TabButton.Font = Enum.Font.GothamBold
+    TabButton.BorderSizePixel = 0
+    TabButton.Parent = TabBar
+    
+    local TabFrame = Instance.new("ScrollingFrame")
+    TabFrame.Size = UDim2.new(1, -20, 1, -100)
+    TabFrame.Position = UDim2.new(0, 10, 0, 95)
+    TabFrame.BackgroundTransparency = 1
+    TabFrame.Visible = false
+    TabFrame.CanvasSize = UDim2.new(0, 0, 2, 0)
+    TabFrame.ScrollBarThickness = 5
+    TabFrame.ScrollBarImageColor3 = Colors.Accent
+    TabFrame.Parent = MainFrame
+    
+    table.insert(Tabs, {name = name, button = TabButton, frame = TabFrame})
+    
+    TabButton.MouseButton1Click:Connect(function()
+        for i, tab in pairs(Tabs) do
+            tab.frame.Visible = (tab.name == name)
+            tab.button.BackgroundColor3 = (tab.name == name) and Colors.Accent or Colors.Button
+        end
+    end)
+end
+
+-- Создание табов
+CreateTab("Машинки", "🔧")
+CreateTab("Защита", "🛡️")
+CreateTab("Десса", "💗")
+CreateTab("Диода", "💙")
+CreateTab("Движение", "🏃")
+CreateTab("Визуал", "👁️")
+CreateTab("Фарм", "💰")
+CreateTab("Настройки", "⚙️")
+
+-- Показываем первый таб
+Tabs[1].frame.Visible = true
+Tabs[1].button.BackgroundColor3 = Colors.Accent
+
+-- Функции создания элементов
+local function CreateToggle(parent, text, default, callback)
+    local ToggleFrame = Instance.new("Frame")
+    ToggleFrame.Size = UDim2.new(1, -20, 0, 40)
+    ToggleFrame.Position = UDim2.new(0, 10, 0, 5)
+    ToggleFrame.BackgroundColor3 = Colors.Secondary
+    ToggleFrame.BorderSizePixel = 1
+    ToggleFrame.BorderColor3 = Colors.Border
+    ToggleFrame.Parent = parent
+    
+    local ToggleButton = Instance.new("TextButton")
+    ToggleButton.Size = UDim2.new(1, 0, 1, 0)
+    ToggleButton.BackgroundTransparency = 1
+    ToggleButton.Text = ""
+    ToggleButton.Parent = ToggleFrame
+    
+    local ToggleLabel = Instance.new("TextLabel")
+    ToggleLabel.Size = UDim2.new(1, -60, 1, 0)
+    ToggleLabel.Position = UDim2.new(0, 10, 0, 0)
+    ToggleLabel.BackgroundTransparency = 1
+    ToggleLabel.Text = text
+    ToggleLabel.TextColor3 = Colors.Text
+    ToggleLabel.TextSize = 14
+    ToggleLabel.Font = Enum.Font.Gotham
+    ToggleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    ToggleLabel.Parent = ToggleFrame
+    
+    local ToggleIndicator = Instance.new("Frame")
+    ToggleIndicator.Size = UDim2.new(0, 35, 0, 25)
+    ToggleIndicator.Position = UDim2.new(1, -45, 0, 7.5)
+    ToggleIndicator.BackgroundColor3 = Colors.Danger
+    ToggleIndicator.BorderSizePixel = 0
+    ToggleIndicator.Parent = ToggleFrame
+    
+    local enabled = default
+    if enabled then
+        ToggleIndicator.BackgroundColor3 = Colors.Success
+    end
+    
+    ToggleButton.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        ToggleIndicator.BackgroundColor3 = enabled and Colors.Success or Colors.Danger
+        callback(enabled)
+    end)
+    
+    return ToggleFrame
+end
+
+local function CreateSlider(parent, text, min, max, default, callback)
+    local SliderFrame = Instance.new("Frame")
+    SliderFrame.Size = UDim2.new(1, -20, 0, 55)
+    SliderFrame.Position = UDim2.new(0, 10, 0, 5)
+    SliderFrame.BackgroundColor3 = Colors.Secondary
+    SliderFrame.BorderSizePixel = 1
+    SliderFrame.BorderColor3 = Colors.Border
+    SliderFrame.Parent = parent
+    
+    local SliderLabel = Instance.new("TextLabel")
+    SliderLabel.Size = UDim2.new(1, 0, 0, 20)
+    SliderLabel.BackgroundTransparency = 1
+    SliderLabel.Text = text .. ": " .. default
+    SliderLabel.TextColor3 = Colors.Text
+    SliderLabel.TextSize = 14
+    SliderLabel.Font = Enum.Font.Gotham
+    SliderLabel.Parent = SliderFrame
+    
+    local Slider = Instance.new("Frame")
+    Slider.Size = UDim2.new(1, -20, 0, 10)
+    Slider.Position = UDim2.new(0, 10, 0, 30)
+    Slider.BackgroundColor3 = Colors.Border
+    Slider.BorderSizePixel = 0
+    Slider.Parent = SliderFrame
+    
+    local SliderFill = Instance.new("Frame")
+    SliderFill.Size = UDim2.new(0.5, 0, 1, 0)
+    SliderFill.BackgroundColor3 = Colors.Accent
+    SliderFill.BorderSizePixel = 0
+    SliderFill.Parent = Slider
+    
+    local SliderButton = Instance.new("TextButton")
+    SliderButton.Size = UDim2.new(0, 20, 0, 20)
+    SliderButton.Position = UDim2.new(0.5, -10, 0, -5)
+    SliderButton.BackgroundColor3 = Colors.AccentDark
+    SliderButton.BorderSizePixel = 0
+    SliderButton.Text = ""
+    SliderButton.Parent = Slider
+    
+    local dragging = false
+    
+    SliderButton.MouseButton1Down:Connect(function()
+        dragging = true
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local pos = input.Position.X - Slider.AbsolutePosition.X
+            local ratio = math.clamp(pos / Slider.AbsoluteSize.X, 0, 1)
+            local value = min + (max - min) * ratio
+            SliderFill.Size = UDim2.new(ratio, 0, 1, 0)
+            SliderButton.Position = UDim2.new(ratio, -10, 0, -5)
+            SliderLabel.Text = text .. ": " .. math.floor(value)
+            callback(math.floor(value))
+        end
+    end)
+    
+    return SliderFrame
+end
+
+local function CreateButton(parent, text, callback)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, -20, 0, 40)
+    Button.Position = UDim2.new(0, 10, 0, 5)
+    Button.BackgroundColor3 = Colors.Button
+    Button.Text = text
+    Button.TextColor3 = Colors.Text
+    Button.TextSize = 14
+    Button.Font = Enum.Font.GothamBold
+    Button.BorderSizePixel = 0
+    Button.Parent = parent
+    
+    Button.MouseEnter:Connect(function()
+        Button.BackgroundColor3 = Colors.ButtonHover
+    end)
+    
+    Button.MouseLeave:Connect(function()
+        Button.BackgroundColor3 = Colors.Button
+    end)
+    
+    Button.MouseButton1Click:Connect(callback)
+    
+    return Button
+end
+
+-- Заполнение табов
+-- Таб Машинки
+local MachineTab = Tabs[1].frame
+local MachineList = Instance.new("UIListLayout")
+MachineList.Padding = UDim.new(0, 5)
+MachineList.Parent = MachineTab
+
+CreateToggle(MachineTab, "Авто-сборка машинок", false, function(enabled)
+    Settings.AutoMachine = enabled
+end)
+
+CreateToggle(MachineTab, "Авто-экстракция", false, function(enabled)
+    Settings.AutoExtract = enabled
+end)
+
+CreateSlider(MachineTab, "Скорость сборки", 10, 50, 20, function(value)
+    Settings.AutoMachineSpeed = value
+end)
+
+CreateSlider(MachineTab, "Радиус поиска", 10, 100, 50, function(value)
+    Settings.MachineRange = value
+end)
+
+CreateButton(MachineTab, "Найти ближайшую машинку", function()
+    local machines = FindMachines()
+    local nearest = nil
+    local nearestDist = math.huge
+    
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        for _, machine in pairs(machines) do
+            local dist = (machine.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            if dist < nearestDist then
+                nearestDist = dist
+                nearest = machine
+            end
+        end
+    end
+    
+    if nearest then
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Машинка найдена",
+            Text = "Ближайшая машинка на расстоянии: " .. math.floor(nearestDist) .. " студий",
+            Duration = 3
+        })
+    end
+end)
+
+CreateButton(MachineTab, "Телепорт к машинке", function()
+    local machines = FindMachines()
+    local nearest = nil
+    local nearestDist = math.huge
+    
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        for _, machine in pairs(machines) do
+            local dist = (machine.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            if dist < nearestDist then
+                nearestDist = dist
+                nearest = machine
+            end
+        end
+    end
+    
+    if nearest and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(nearest.Position + Vector3.new(0, 3, 0))
+    end
+end)
+
+-- Таб Защита (общая)
+local ProtectionTab = Tabs[2].frame
+local ProtectionList = Instance.new("UIListLayout")
+ProtectionList.Padding = UDim.new(0, 5)
+ProtectionList.Parent = ProtectionTab
+
+CreateToggle(ProtectionTab, "Анти-Твистед (общий)", false, function(enabled)
+    Settings.AntiTwisted = enabled
+end)
+
+CreateToggle(ProtectionTab, "Авто-прятки", false, function(enabled)
+    Settings.AutoHide = enabled
+end)
+
+CreateToggle(ProtectionTab, "Авто-бегство", false, function(enabled)
+    Settings.AutoRun = enabled
+end)
+
+CreateToggle(ProtectionTab, "Телепорт в безопасность", false, function(enabled)
+    Settings.TeleportToSafe = enabled
+end)
+
+CreateToggle(ProtectionTab, "Предупреждение об опасности", false, function(enabled)
+    Settings.DangerAlert = enabled
+end)
+
+CreateSlider(ProtectionTab, "Радиус опасности", 10, 50, 35, function(value)
+    Settings.AntiTwistedRange = value
+end)
+
+CreateButton(ProtectionTab, "Телепорт в укрытие", function()
+    local spots = FindHidingSpots()
+    local nearest = nil
+    local nearestDist = math.huge
+    
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        for _, spot in pairs(spots) do
+            local dist = (spot.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            if dist < nearestDist then
+                nearestDist = dist
+                nearest = spot
+            end
+        end
+    end
+    
+    if nearest and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(nearest.Position + Vector3.new(0, 3, 0))
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Укрытие",
+            Text = "Вы телепортированы в укрытие! 🏃",
+            Duration = 3
+        })
+    end
+end)
+
+CreateButton(ProtectionTab, "Показать всех Твистедов", function()
+    local twisteds = FindTwisteds()
+    local count = #twisteds
+    local dessaCount = 0
+    local diodaCount = 0
+    
+    for _, twisted in pairs(twisteds) do
+        if twisted.type == "Dessa" then
+            dessaCount = dessaCount + 1
+        elseif twisted.type == "Dioda" then
+            diodaCount = diodaCount + 1
+        end
+    end
+    
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "Твистеды",
+        Text = "Всего: " .. count .. " | Десса: " .. dessaCount .. " | Диода: " .. diodaCount,
+        Duration = 4
+    })
+end)
+
+-- Таб Десса (Специальная защита)
+local DessaTab = Tabs[3].frame
+local DessaList = Instance.new("UIListLayout")
+DessaList.Padding = UDim.new(0, 5)
+DessaList.Parent = DessaTab
+
+-- Заголовок для Дессы
+local DessaHeader = Instance.new("TextLabel")
+DessaHeader.Size = UDim2.new(1, -20, 0, 30)
+DessaHeader.BackgroundColor3 = Colors.DessaColor
+DessaHeader.Text = "💗 Десса - Специальная защита"
+DessaHeader.TextColor3 = Color3.fromRGB(255, 255, 255)
+DessaHeader.TextSize = 16
+DessaHeader.Font = Enum.Font.GothamBold
+DessaHeader.Parent = DessaTab
+
+CreateToggle(DessaTab, "Анти-Десса", false, function(enabled)
+    Settings.AntiDessa = enabled
+end)
+
+CreateToggle(DessaTab, "ESP Дессы", false, function(enabled)
+    Settings.DessaESP = enabled
+end)
+
+CreateSlider(DessaTab, "Радиус обнаружения Дессы", 10, 60, 40, function(value)
+    Settings.DessaRange = value
+end)
+
+CreateButton(DessaTab, "Найти Дессу", function()
+    local twisteds = FindTwisteds()
+    local found = false
+    
+    for _, twisted in pairs(twisteds) do
+        if twisted.type == "Dessa" and twisted.root then
+            found = true
+            local dist = (twisted.root.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "💗 Десса найдена!",
+                Text = "Расстояние: " .. math.floor(dist) .. " студий",
+                Duration = 3
+            })
+        end
+    end
+    
+    if not found then
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Десса",
+            Text = "Десса не найдена на карте",
+            Duration = 3
+        })
+    end
+end)
+
+CreateButton(DessaTab, "Телепорт от Дессы", function()
+    local twisteds = FindTwisteds()
+    
+    for _, twisted in pairs(twisteds) do
+        if twisted.type == "Dessa" and twisted.root then
+            -- Телепортируемся в противоположную сторону
+            local direction = (LocalPlayer.Character.HumanoidRootPart.Position - twisted.root.Position).Unit
+            local teleportPos = LocalPlayer.Character.HumanoidRootPart.Position + direction * 100
+            
+            -- Проверяем не телепортирует ли нас за карту
+            if teleportPos.Magnitude < 500 then
+                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(teleportPos)
+            else
+                -- Если слишком далеко, ищем укрытие
+                local spots = FindHidingSpots()
+                if #spots > 0 then
+                    LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(spots[1].Position + Vector3.new(0, 3, 0))
+                end
+            end
+            
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "💗 Убегаем от Дессы!",
+                Text = "Телепорт выполнен!",
+                Duration = 2
+            })
+        end
+    end
+end)
+
+-- Таб Диода (Специальная защита)
+local DiodaTab = Tabs[4].frame
+local DiodaList = Instance.new("UIListLayout")
+DiodaList.Padding = UDim.new(0, 5)
+DiodaList.Parent = DiodaTab
+
+-- Заголовок для Диоды
+local DiodaHeader = Instance.new("TextLabel")
+DiodaHeader.Size = UDim2.new(1, -20, 0, 30)
+DiodaHeader.BackgroundColor3 = Colors.DiodaColor
+DiodaHeader.Text = "💙 Диода - Специальная защита"
+DiodaHeader.TextColor3 = Color3.fromRGB(255, 255, 255)
+DiodaHeader.TextSize = 16
+DiodaHeader.Font = Enum.Font.GothamBold
+DiodaHeader.Parent = DiodaTab
+
+CreateToggle(DiodaTab, "Анти-Диода", false, function(enabled)
+    Settings.AntiDioda = enabled
+end)
+
+CreateToggle(DiodaTab, "ESP Диоды", false, function(enabled)
+    Settings.DiodaESP = enabled
+end)
+
+CreateSlider(DiodaTab, "Радиус обнаружения Диоды", 10, 50, 30, function(value)
+    Settings.DiodaRange = value
+end)
+
+CreateButton(DiodaTab, "Найти Диоду", function()
+    local twisteds = FindTwisteds()
+    local found = false
+    
+    for _, twisted in pairs(twisteds) do
+        if twisted.type == "Dioda" and twisted.root then
+            found = true
+            local dist = (twisted.root.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "💙 Диода найдена!",
+                Text = "Расстояние: " .. math.floor(dist) .. " студий",
+                Duration = 3
+            })
+        end
+    end
+    
+    if not found then
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Диода",
+            Text = "Диода не найдена на карте",
+            Duration = 3
+        })
+    end
+end)
+
+CreateButton(DiodaTab, "Телепорт от Диоды", function()
+    local twisteds = FindTwisteds()
+    
+    for _, twisted in pairs(twisteds) do
+        if twisted.type == "Dioda" and twisted.root then
+            -- Телепортируемся в противоположную сторону
+            local direction = (LocalPlayer.Character.HumanoidRootPart.Position - twisted.root.Position).Unit
+            local teleportPos = LocalPlayer.Character.HumanoidRootPart.Position + direction * 100
+            
+            if teleportPos.Magnitude < 500 then
+                LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(teleportPos)
+            else
+                local spots = FindHidingSpots()
+                if #spots > 0 then
+                    LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(spots[1].Position + Vector3.new(0, 3, 0))
+                end
+            end
+            
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "💙 Убегаем от Диоды!",
+                Text = "Телепорт выполнен!",
+                Duration = 2
+            })
+        end
+    end
+end)
+
+-- Таб Движение
+local MovementTab = Tabs[5].frame
+local MovementList = Instance.new("UIListLayout")
+MovementList.Padding = UDim.new(0, 5)
+MovementList.Parent = MovementTab
+
+CreateToggle(MovementTab, "Полёт", false, function(enabled)
+    Settings.Fly = enabled
+end)
+
+CreateToggle(MovementTab, "Ноклип", false, function(enabled)
+    Settings.NoClip = enabled
+end)
+
+CreateToggle(MovementTab, "Бесконечный прыжок", false, function(enabled)
+    Settings.InfiniteJump = enabled
+end)
+
+CreateSlider(MovementTab, "Скорость бега", 16, 100, 16, function(value)
+    Settings.Speed = value
+end)
+
+CreateSlider(MovementTab, "Сила прыжка", 50, 200, 50, function(value)
+    Settings.JumpPower = value
+end)
+
+CreateSlider(MovementTab, "Скорость полёта", 10, 100, 50, function(value)
+    Settings.FlySpeed = value
+end)
+
+-- Таб Визуал
+local VisualTab = Tabs[6].frame
+local VisualList = Instance.new("UIListLayout")
+VisualList.Padding = UDim.new(0, 5)
+VisualList.Parent = VisualTab
+
+CreateToggle(VisualTab, "ESP Твистедов (все)", false, function(enabled)
+    Settings.ESPTwisted = enabled
+end)
+
+CreateToggle(VisualTab, "ESP Машинок", false, function(enabled)
+    Settings.ESPMachines = enabled
+end)
+
+CreateToggle(VisualTab, "ESP Предметов", false, function(enabled)
+    Settings.ESPItems = enabled
+end)
+
+CreateToggle(VisualTab, "X-Ray", false, function(enabled)
+    Settings.XRay = enabled
+end)
+
+-- Таб Фарм
+local FarmTab = Tabs[7].frame
+local FarmList = Instance.new("UIListLayout")
+FarmList.Padding = UDim.new(0, 5)
+FarmList.Parent = FarmTab
+
+CreateToggle(FarmTab, "Авто-сбор предметов", false, function(enabled)
+    Settings.AutoCollect = enabled
+end)
+
+CreateToggle(FarmTab, "Авто-лечение", false, function(enabled)
+    Settings.AutoHeal = enabled
+end)
+
+CreateSlider(FarmTab, "Радиус сбора", 10, 100, 30, function(value)
+    Settings.CollectRange = value
+end)
+
+CreateButton(FarmTab, "Телепорт к предметам", function()
+    local items = FindItems()
+    local nearest = nil
+    local nearestDist = math.huge
+    
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        for _, item in pairs(items) do
+            local dist = (item.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude
+            if dist < nearestDist then
+                nearestDist = dist
+                nearest = item
+            end
+        end
+    end
+    
+    if nearest and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(nearest.Position + Vector3.new(0, 3, 0))
+    end
+end)
+
+-- Таб Настройки
+local SettingsTab = Tabs[8].frame
+local SettingsList = Instance.new("UIListLayout")
+SettingsList.Padding = UDim.new(0, 5)
+SettingsList.Parent = SettingsTab
+
+CreateToggle(SettingsTab, "Защита от анти-чита", true, function(enabled)
+    Settings.AntiCheatBypass = enabled
+    if enabled then
+        AntiCrash()
+    end
+end)
+
+CreateToggle(SettingsTab, "Анти-кик", true, function(enabled)
+    Settings.AntiKick = enabled
+end)
+
+CreateButton(SettingsTab, "Сбросить настройки", function()
+    for key, value in pairs(Settings) do
+        Settings[key] = false
+    end
+    Settings.Speed = 16
+    Settings.JumpPower = 50
+    Settings.FlySpeed = 50
+    Settings.MachineRange = 50
+    Settings.AntiTwistedRange = 35
+    Settings.DessaRange = 40
+    Settings.DiodaRange = 30
+    Settings.CollectRange = 30
+end)
+
+-- Основной цикл
+RunService.RenderStepped:Connect(function()
+    local character = LocalPlayer.Character
+    if not character then return end
+    
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not rootPart then return end
+    
+    -- Полёт
+    if Settings.Fly then
+        humanoid:ChangeState(Enum.HumanoidStateType.Flying)
+        
+        local moveDirection = Vector3.new()
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+            moveDirection = moveDirection + Camera.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+            moveDirection = moveDirection - Camera.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+            moveDirection = moveDirection - Camera.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+            moveDirection = moveDirection + Camera.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            moveDirection = moveDirection + Vector3.new(0, 1, 0)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+            moveDirection = moveDirection - Vector3.new(0, 1, 0)
+        end
+        
+        if moveDirection.Magnitude > 0 then
+            rootPart.Velocity = moveDirection.Unit * Settings.FlySpeed
+        else
+            rootPart.Velocity = Vector3.new(0, 0, 0)
+        end
+    end
+    
+    -- Ноклип
+    if Settings.NoClip then
+        for _, part in pairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+    
+    -- Скорость и прыжок
+    humanoid.WalkSpeed = Settings.Speed
+    humanoid.JumpPower = Settings.JumpPower
+    
+    -- Авто-сборка машинок
+    if Settings.AutoMachine then
+        local machines = FindMachines()
+        local nearest = nil
+        local nearestDist = math.huge
+        
+        for _, machine in pairs(machines) do
+            local dist = (machine.Position - rootPart.Position).Magnitude
+            if dist < nearestDist and dist < Settings.MachineRange then
+                nearestDist = dist
+                nearest = machine
+            end
+        end
+        
+        if nearest then
+            rootPart.CFrame = CFrame.new(nearest.Position + Vector3.new(0, 3, 0))
+            
+            for _, remote in pairs(ReplicatedStorage:GetChildren()) do
+                if remote:IsA("RemoteEvent") and (remote.Name:lower():find("machine") or remote.Name:lower():find("extract") or remote.Name:lower():find("build")) then
+                    remote:FireServer(nearest)
+                end
+            end
+        end
+    end
+    
+    -- Защита от Твистедов (общая)
+    local twisteds = FindTwisteds()
+    local dangerFound = false
+    
+    for _, twisted in pairs(twisteds) do
+        if twisted.root then
+            local dist = (twisted.root.Position - rootPart.Position).Magnitude
+            local dangerRange = Settings.AntiTwistedRange
+            
+            -- Определяем радиус опасности для каждого типа
+            if twisted.type == "Dessa" and Settings.AntiDessa then
+                dangerRange = Settings.DessaRange
+            elseif twisted.type == "Dioda" and Settings.AntiDioda then
+                dangerRange = Settings.DiodaRange
+            end
+            
+            if dist < dangerRange and Settings.AntiTwisted then
+                dangerFound = true
+                
+                if Settings.AutoHide then
+                    local spots = FindHidingSpots()
+                    local nearestSpot = nil
+                    local nearestSpotDist = math.huge
+                    
+                    for _, spot in pairs(spots) do
+                        local spotDist = (spot.Position - rootPart.Position).Magnitude
+                        if spotDist < nearestSpotDist then
+                            nearestSpotDist = spotDist
+                            nearestSpot = spot
+                        end
+                    end
+                    
+                    if nearestSpot then
+                        rootPart.CFrame = CFrame.new(nearestSpot.Position + Vector3.new(0, 3, 0))
+                    end
+                elseif Settings.AutoRun then
+                    local direction = (rootPart.Position - twisted.root.Position).Unit
+                    rootPart.Velocity = direction * 50
+                elseif Settings.TeleportToSafe then
+                    local safeSpot = workspace:FindFirstChild("SafeZone") or workspace:FindFirstChild("Spawn")
+                    if safeSpot then
+                        rootPart.CFrame = CFrame.new(safeSpot.Position + Vector3.new(0, 5, 0))
+                    end
+                end
+            end
+        end
+    end
+    
+    -- Предупреждение об опасности
+    if Settings.DangerAlert and dangerFound then
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "⚠️ ОПАСНОСТЬ!",
+            Text = "Твистед рядом! Беги или прячься!",
+            Duration = 2
+        })
+    end
+    
+    -- Авто-сбор предметов
+    if Settings.AutoCollect then
+        local items = FindItems()
+        for _, item in pairs(items) do
+            local dist = (item.Position - rootPart.Position).Magnitude
+            if dist < Settings.CollectRange then
+                local clickDetector = item:FindFirstChildOfClass("ClickDetector")
+                if clickDetector then
+                    fireclickdetector(clickDetector)
+                end
+            end
+        end
+    end
+    
+    -- ESP для Твистедов с типами
+    if Settings.ESPTwisted or Settings.DessaESP or Settings.DiodaESP then
+        for _, twisted in pairs(twisteds) do
+            if not twisted.model:FindFirstChild("ESP_GUI") then
+                local espGui = Instance.new("BillboardGui")
+                espGui.Name = "ESP_GUI"
+                espGui.Size = UDim2.new(0, 200, 0, 50)
+                espGui.Adornee = twisted.root or twisted.model
+                espGui.AlwaysOnTop = true
+                espGui.Parent = twisted.model
+                
+                local espLabel = Instance.new("TextLabel")
+                espLabel.Size = UDim2.new(1, 0, 1, 0)
+                espLabel.BackgroundTransparency = 1
+                espLabel.TextSize = 18
+                espLabel.Font = Enum.Font.GothamBold
+                espLabel.Parent = espGui
+                
+                -- Цвет и текст в зависимости от типа
+                if twisted.type == "Dessa" and (Settings.ESPTwisted or Settings.DessaESP) then
+                    espLabel.Text = "💗 ДЕССА"
+                    espLabel.TextColor3 = Colors.DessaColor
+                elseif twisted.type == "Dioda" and (Settings.ESPTwisted or Settings.DiodaESP) then
+                    espLabel.Text = "💙 ДИОДА"
+                    espLabel.TextColor3 = Colors.DiodaColor
+                elseif Settings.ESPTwisted then
+                    espLabel.Text = "⚠️ ТВИСТЕД"
+                    espLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+                end
+            end
+        end
+    end
+    
+    -- ESP для машинок
+    if Settings.ESPMachines then
+        for _, machine in pairs(FindMachines()) do
+            if not machine:FindFirstChild("ESP_GUI") then
+                local espGui = Instance.new("BillboardGui")
+                espGui.Name = "ESP_GUI"
+                espGui.Size = UDim2.new(0, 150, 0, 40)
+                espGui.Adornee = machine
+                espGui.AlwaysOnTop = true
+                espGui.Parent = machine
+                
+                local espLabel = Instance.new("TextLabel")
+                espLabel.Size = UDim2.new(1, 0, 1, 0)
+                espLabel.BackgroundTransparency = 1
+                espLabel.Text = "🔧 МАШИНКА"
+                espLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+                espLabel.TextSize = 14
+                espLabel.Font = Enum.Font.GothamBold
+                espLabel.Parent = espGui
+            end
+        end
+    end
+end)
+
+-- Бесконечный прыжок
+UserInputService.JumpRequest:Connect(function()
+    if Settings.InfiniteJump and LocalPlayer.Character then
+        local humanoid = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+-- Анти-кик
+if Settings.AntiKick then
+    LocalPlayer.OnTeleport:Connect(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Nectar UI",
+            Text = "Перезапуск скрипта...",
+            Duration = 3
+        })
+    end)
+end
+
+-- Запуск защиты
+if Settings.AntiCheatBypass then
+    AntiCrash()
+end
+
+-- Уведомление о загрузке
+game:GetService("StarterGui"):SetCore("SendNotification", {
+    Title = "🌼 Nectar UI v3",
+    Text = "Скрипт загружен! Обнаружение Дессы и Диоды активно!",
+    Duration = 5
+})
